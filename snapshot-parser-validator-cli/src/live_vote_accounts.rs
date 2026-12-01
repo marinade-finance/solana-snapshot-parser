@@ -3,9 +3,8 @@ use {
     rayon::prelude::*,
     snapshot_parser::stake_activation::StakeActivation,
     solana_program::pubkey::Pubkey,
-    solana_runtime::stake_account::StakeAccount,
     solana_sdk::account::{AccountSharedData, ReadableAccount},
-    solana_stake_interface::state::Delegation,
+    solana_stake_interface::state::StakeStateV2,
     solana_vote::vote_account::{VoteAccount, VoteAccountsHashMap},
     solana_vote_interface::state::VoteStateVersions,
     std::collections::HashMap,
@@ -46,11 +45,13 @@ fn delegated_stakes(
     stake_accounts
         .par_iter()
         .filter_map(|(_, account)| {
-            if account.lamports() == 0 {
+            if account.lamports() == 0 || account.owner() != &solana_stake_interface::program::ID {
                 return None;
             }
-            let stake_account = StakeAccount::<Delegation>::try_from(account.clone()).ok()?;
-            let delegation = stake_account.delegation();
+            let Ok(StakeStateV2::Stake(_, stake, _)) = bincode::deserialize(account.data()) else {
+                return None;
+            };
+            let delegation = &stake.delegation;
             let stake = stake_activation.effective_at(delegation, stake_activation.epoch());
             Some((delegation.voter_pubkey, stake))
         })
@@ -133,8 +134,10 @@ mod tests {
         solana_runtime::{
             bank::Bank,
             genesis_utils::{create_genesis_config_with_vote_accounts, ValidatorVoteKeypairs},
+            stake_account::StakeAccount,
         },
         solana_sdk::account::WritableAccount,
+        solana_stake_interface::state::Delegation,
         std::sync::Arc,
     };
 
@@ -202,6 +205,37 @@ mod tests {
 
         assert_eq!(computed[&voter].0, 2 * single);
         check_against_stakes_cache(&computed, &bank.vote_accounts()).unwrap();
+    }
+
+    #[test]
+    fn a_delegation_not_owned_by_the_stake_program_is_not_counted() {
+        let bank = bank_with_validators(1);
+        bank.freeze();
+        let vote_accounts = bank
+            .get_program_accounts(&solana_vote_interface::program::ID)
+            .unwrap();
+        let (_, stake_account) = bank
+            .get_program_accounts(&solana_stake_interface::program::ID)
+            .unwrap()
+            .remove(0);
+        let mut foreign = stake_account.clone();
+        foreign.set_owner(Pubkey::new_unique());
+        let activation = StakeActivation::new(&bank).unwrap();
+        let voter = vote_accounts[0].0;
+
+        let owned = live_vote_accounts(
+            &vote_accounts,
+            &[(Pubkey::new_unique(), stake_account)],
+            &activation,
+        );
+        let not_owned = live_vote_accounts(
+            &vote_accounts,
+            &[(Pubkey::new_unique(), foreign)],
+            &activation,
+        );
+
+        assert!(owned[&voter].0 > 0);
+        assert_eq!(not_owned[&voter].0, 0);
     }
 
     #[test]
