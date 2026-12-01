@@ -56,6 +56,8 @@ jobs:
       - name: 🧭 Run lint
         run: |
           cargo fmt --all -- --check
+          # No dev targets, so a feature enabled only by dev-dependencies cannot leak into the lib build
+          cargo check --workspace
           cargo clippy --workspace --all-targets --all-features -- -D warnings
 
       - name: 🧨 Run test
