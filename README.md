@@ -9,6 +9,12 @@ The following CLI packages are used:
 - **solana-parser-tokens-cli**: Used within [Solana Snapshot Manager](https://github.com/marinade-finance/solana-snapshot-manager) to retrieve mSOL data,
   typically running once per day.
 
+The pipeline parses the archive of the producer dir `SNAPSHOT_SOURCE` in
+`scripts/cluster-config.bash` names (testnet: Agave's `testnet-validator01`; mainnet: any).
+A testnet build also triggers a shadow build with `SHADOW_SNAPSHOT_SOURCE=testnet-validator02`
+(Firedancer). That env var skips every publishing step, and the shadow build only diffs its
+JSONs against the primary build's artifacts.
+
 ## Development notes
 
 This project uses `solana-ledger` APIs that are part of the Agave Unstable API.

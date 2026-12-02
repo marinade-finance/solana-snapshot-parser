@@ -24,6 +24,8 @@ declare -A config=(
     [mainnet/GENESIS_SHA256]="45296998a6f8e2a784db5d9f95e18fc23f70441a1039446801089879b08c7ef0"
     # Outside WORKING_DIR, which the scheduler prunes
     [mainnet/GENESIS_CACHE_DIR]="/mnt/storage-1/genesis-cache/mainnet"
+    # Empty takes the first archive of any producer dir for the epoch
+    [mainnet/SNAPSHOT_SOURCE]=""
     [mainnet/TIP_DISTRIBUTION_PROGRAM]="4R3gSG8BpU4t19KYj8CfnbtRpnT8gtk4dvTHxVRwc2r7"
     [mainnet/TIP_PAYMENT_PROGRAM]="T1pyyaTNZsKv2WcRAB8oVnk93mLJw2XzjtVYqCsaHqt"
     [mainnet/REQUIRE_PRIORITY_FEE_DATA]="true"
@@ -39,6 +41,8 @@ declare -A config=(
     [testnet/GENESIS_HASH]="4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY"
     [testnet/GENESIS_SHA256]="3a132ece10305ec1830725502fa2b7e7eb8157e9123d4c1f654a71787161dc21"
     [testnet/GENESIS_CACHE_DIR]="/mnt/storage-1/genesis-cache/testnet"
+    # The published producer: Agave; Firedancer's testnet-validator02 runs only as a shadow parse
+    [testnet/SNAPSHOT_SOURCE]="testnet-validator01"
     [testnet/TIP_DISTRIBUTION_PROGRAM]="DzvGET57TAgEDxvm3ERUM4GNcsAJdqjDLCne9sdfY4wf"
     [testnet/TIP_PAYMENT_PROGRAM]="GJHtFqM9agxPmkeKjHny6qiRKrXZALvvFGiKf11QE7hy"
     [testnet/REQUIRE_PRIORITY_FEE_DATA]="false"
