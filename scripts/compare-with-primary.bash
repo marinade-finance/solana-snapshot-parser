@@ -12,11 +12,7 @@ then
     exit 1
 fi
 
-until buildkite-agent artifact download --build "$primary_build_id" primary-snapshot.txt "$work_dir"
-do
-    echo "Waiting for the primary build $primary_build_id to finish its parse" >&2
-    sleep 60
-done
+buildkite-agent artifact download --build "$primary_build_id" primary-snapshot.txt "$work_dir"
 
 primary_snapshot=$(<"$work_dir/primary-snapshot.txt")
 shadow_snapshot=$(basename "$work_dir"/snapshot-*.tar.zst)

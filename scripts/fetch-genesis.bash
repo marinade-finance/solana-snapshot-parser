@@ -70,4 +70,4 @@ else
     download "$target_dir/genesis.tar.bz2"
 fi
 
-pv "$target_dir"/genesis.tar.bz2 | tar -xj -C "$target_dir"
+pv "$target_dir"/genesis.tar.bz2 | tar -xj -C "$target_dir" genesis.bin

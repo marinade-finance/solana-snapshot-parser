@@ -41,8 +41,8 @@ declare -A config=(
     [testnet/GENESIS_HASH]="4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY"
     [testnet/GENESIS_SHA256]="3a132ece10305ec1830725502fa2b7e7eb8157e9123d4c1f654a71787161dc21"
     [testnet/GENESIS_CACHE_DIR]="/mnt/storage-1/genesis-cache/testnet"
-    # The published producer: Agave; Firedancer's testnet-validator02 runs only as a shadow parse
-    [testnet/SNAPSHOT_SOURCE]="testnet-validator01"
+    # Agave dirs, a glob; Firedancer's testnet-validator02 runs only as a shadow parse
+    [testnet/SNAPSHOT_SOURCE]="testnet-validator0[13]"
     [testnet/TIP_DISTRIBUTION_PROGRAM]="DzvGET57TAgEDxvm3ERUM4GNcsAJdqjDLCne9sdfY4wf"
     [testnet/TIP_PAYMENT_PROGRAM]="GJHtFqM9agxPmkeKjHny6qiRKrXZALvvFGiKf11QE7hy"
     [testnet/REQUIRE_PRIORITY_FEE_DATA]="false"

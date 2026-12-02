@@ -20,23 +20,9 @@ steps:
 
   - wait: ~
 
-  - trigger: "solana-snapshot-parser"
-    label: ":fire: Shadow parse of the Firedancer snapshot"
-    if: build.env("CLUSTER") == "testnet" && build.env("SHADOW_SNAPSHOT_SOURCE") == null && build.env("EPOCH") != null
-    async: true
-    build:
-      branch: "${BUILDKITE_BRANCH}"
-      commit: "${BUILDKITE_COMMIT}"
-      message: "testnet shadow (Firedancer): parse snapshot (${EPOCH})"
-      env:
-        CLUSTER: "testnet"
-        EPOCH: "${EPOCH}"
-        SHADOW_SNAPSHOT_SOURCE: "testnet-validator02"
-        PRIMARY_BUILD_ID: "${BUILDKITE_BUILD_ID}"
-
   - label: "🧹 Cleanup of leftover snapshot directories"
     commands:
-    - working_dir=$(./scripts/cluster-config.bash "$$CLUSTER" WORKING_DIR)$${SHADOW_SNAPSHOT_SOURCE:+/shadow}
+    - working_dir=$(./scripts/cluster-config.bash "$$CLUSTER" WORKING_DIR)$${SHADOW_SNAPSHOT_SOURCE:+-shadow}
     - |
       mkdir -p "$$working_dir"
       find "$$working_dir" -mindepth 1 -maxdepth 1 -type d -name 'snapshot-*' -print -exec rm -rf --preserve-root {} +
@@ -71,8 +57,6 @@ steps:
         EPOCH=$$epoch
         LOCAL_SNAPSHOT_DIR=$$local_snapshot_dir
         TEST_MODE=$$TEST_MODE
-        SHADOW_SNAPSHOT_SOURCE=$$SHADOW_SNAPSHOT_SOURCE
-        PRIMARY_BUILD_ID=$$PRIMARY_BUILD_ID
         \`\`\`
         EOF
 
@@ -111,7 +95,7 @@ steps:
     - ulimit -a
     - epoch=$(buildkite-agent meta-data get epoch)
     - local_snapshot_dir=$(buildkite-agent meta-data get local_snapshot_dir)
-    - working_dir=$(./scripts/cluster-config.bash "$$CLUSTER" WORKING_DIR)$${SHADOW_SNAPSHOT_SOURCE:+/shadow}
+    - working_dir=$(./scripts/cluster-config.bash "$$CLUSTER" WORKING_DIR)$${SHADOW_SNAPSHOT_SOURCE:+-shadow}
     - snapshot_source=$${SHADOW_SNAPSHOT_SOURCE:-$$(./scripts/cluster-config.bash "$$CLUSTER" SNAPSHOT_SOURCE)}
     - |
       mkdir -p "$$working_dir"
@@ -217,18 +201,33 @@ steps:
 
   - wait: ~
 
-  # After the wait, so the shadow run sees the marker only once every parse artifact is uploaded
+  # After the wait, so the shadow starts only once the primary parsed and uploaded its artifacts
   - label: ":checkered_flag: Mark parse done for the shadow run"
+    key: "primary-parse-done"
     if: build.env("CLUSTER") == "testnet" && build.env("SHADOW_SNAPSHOT_SOURCE") == null && build.env("EPOCH") != null
     commands:
     - snapshot_dir=$(buildkite-agent meta-data get snapshot_dir)
     - basename "$$snapshot_dir"/snapshot-*.tar.zst > primary-snapshot.txt
     - buildkite-agent artifact upload primary-snapshot.txt
 
+  - trigger: "solana-snapshot-parser"
+    label: ":fire: Shadow parse of the Firedancer snapshot"
+    depends_on: "primary-parse-done"
+    if: build.env("CLUSTER") == "testnet" && build.env("SHADOW_SNAPSHOT_SOURCE") == null && build.env("EPOCH") != null
+    async: true
+    build:
+      branch: "${BUILDKITE_BRANCH}"
+      commit: "${BUILDKITE_COMMIT}"
+      message: "testnet shadow (Firedancer): parse snapshot (${EPOCH})"
+      env:
+        CLUSTER: "testnet"
+        EPOCH: "${EPOCH}"
+        SHADOW_SNAPSHOT_SOURCE: "testnet-validator02"
+        PRIMARY_BUILD_ID: "${BUILDKITE_BUILD_ID}"
+
   - label: ":mag: Compare with the primary parse"
     if: build.env("SHADOW_SNAPSHOT_SOURCE") != null
     soft_fail: true
-    timeout_in_minutes: 240
     commands:
     - snapshot_dir=$(buildkite-agent meta-data get snapshot_dir)
     - ./scripts/compare-with-primary.bash "$$PRIMARY_BUILD_ID" "$$snapshot_dir"

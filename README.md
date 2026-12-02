@@ -11,9 +11,10 @@ The following CLI packages are used:
 
 The pipeline parses the archive of the producer dir `SNAPSHOT_SOURCE` in
 `scripts/cluster-config.bash` names (testnet: Agave's `testnet-validator01`; mainnet: any).
-A testnet build also triggers a shadow build with `SHADOW_SNAPSHOT_SOURCE=testnet-validator02`
-(Firedancer). That env var skips every publishing step, and the shadow build only diffs its
-JSONs against the primary build's artifacts.
+A testnet build started with `EPOCH` set, as every automated one is, triggers a shadow build
+with `SHADOW_SNAPSHOT_SOURCE=testnet-validator02` (Firedancer) once its own parse is done. That
+env var skips every publishing step, and the shadow build only diffs its JSONs against the
+primary build's artifacts.
 
 ## Development notes
 
