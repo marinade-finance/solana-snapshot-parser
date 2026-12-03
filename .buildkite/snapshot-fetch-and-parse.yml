@@ -8,7 +8,7 @@ env:
 steps:
   - label: ":closed_lock_with_key: Concurrency gate lock"
     command: echo "--> Start of concurrency gate"
-    concurrency_group: 'solana-snapshot-parser/fetch-and-parse-${CLUSTER-mainnet}'
+    concurrency_group: 'solana-snapshot-parser/fetch-and-parse-${SHADOW_SNAPSHOT_SOURCE-${CLUSTER-mainnet}}'
     concurrency: 1
 
   - input: "Which epoch to fetch?"
@@ -22,7 +22,7 @@ steps:
 
   - label: "🧹 Cleanup of leftover snapshot directories"
     commands:
-    - working_dir=$(./scripts/cluster-config.bash "$$CLUSTER" WORKING_DIR)
+    - working_dir=$(./scripts/cluster-config.bash "$$CLUSTER" WORKING_DIR)$${SHADOW_SNAPSHOT_SOURCE:+-shadow}
     - |
       mkdir -p "$$working_dir"
       find "$$working_dir" -mindepth 1 -maxdepth 1 -type d -name 'snapshot-*' -print -exec rm -rf --preserve-root {} +
@@ -69,7 +69,7 @@ steps:
   - wait: ~
 
   - label: ":mega: Notification"
-    if: build.env("TEST_MODE") == null
+    if: build.env("TEST_MODE") == null && build.env("SHADOW_SNAPSHOT_SOURCE") == null
     commands:
     - |
       epoch=${EPOCH:-$(buildkite-agent meta-data get epoch)}
@@ -95,13 +95,14 @@ steps:
     - ulimit -a
     - epoch=$(buildkite-agent meta-data get epoch)
     - local_snapshot_dir=$(buildkite-agent meta-data get local_snapshot_dir)
-    - working_dir=$(./scripts/cluster-config.bash "$$CLUSTER" WORKING_DIR)
+    - working_dir=$(./scripts/cluster-config.bash "$$CLUSTER" WORKING_DIR)$${SHADOW_SNAPSHOT_SOURCE:+-shadow}
+    - snapshot_source=$${SHADOW_SNAPSHOT_SOURCE:-$$(./scripts/cluster-config.bash "$$CLUSTER" SNAPSHOT_SOURCE)}
     - |
       mkdir -p "$$working_dir"
       snapshot_dir=$(mktemp --directory -p "$$working_dir" "snapshot-$$epoch-$(date +%s)-XXXXXX")
       buildkite-agent meta-data set --redacted-vars="" snapshot_dir "$$snapshot_dir"
 
-      local_snapshot=$(find $$local_snapshot_dir/*/$$epoch/ -name 'snapshot-*.tar.zst' 2>/dev/null | head -1)
+      local_snapshot=$(find $$local_snapshot_dir/$${snapshot_source:-*}/$$epoch/ -name 'snapshot-*.tar.zst' 2>/dev/null | head -1)
       if [[ -n "$$local_snapshot" ]]; then
         echo "Found local snapshot at: $$local_snapshot"
         cp -- "$$local_snapshot" "$$snapshot_dir/"
@@ -117,7 +118,10 @@ steps:
     commands:
     - snapshot_dir=$(buildkite-agent meta-data get snapshot_dir)
     - genesis_rpc_url=$(./scripts/cluster-config.bash "$$CLUSTER" GENESIS_RPC_URL)
-    - ./scripts/fetch-genesis.bash "$$snapshot_dir" "$$genesis_rpc_url"
+    - genesis_cache_dir=$(./scripts/cluster-config.bash "$$CLUSTER" GENESIS_CACHE_DIR)
+    - genesis_hash=$(./scripts/cluster-config.bash "$$CLUSTER" GENESIS_HASH)
+    - genesis_sha256=$(./scripts/cluster-config.bash "$$CLUSTER" GENESIS_SHA256)
+    - ./scripts/fetch-genesis.bash "$$snapshot_dir" "$$genesis_rpc_url" "$$genesis_cache_dir" "$$genesis_hash" "$$genesis_sha256"
 
   - label: ":cloud: :arrow_right: :floppy_disk: Fetch snapshot"
     commands:
@@ -129,7 +133,8 @@ steps:
         snapshot_dir=$(buildkite-agent meta-data get snapshot_dir)
         epoch=$(buildkite-agent meta-data get epoch)
         gcloud_snapshots=$(./scripts/cluster-config.bash "$$CLUSTER" GCLOUD_SNAPSHOTS)
-        ./scripts/fetch-snapshot.bash "$$epoch" "$$snapshot_dir" "$$gcloud_snapshots"
+        snapshot_source=$${SHADOW_SNAPSHOT_SOURCE:-$$(./scripts/cluster-config.bash "$$CLUSTER" SNAPSHOT_SOURCE)}
+        ./scripts/fetch-snapshot.bash "$$epoch" "$$snapshot_dir" "$$gcloud_snapshots" "$$snapshot_source"
       fi
 
   - label: ":hammer_and_wrench: :rust: Build"
@@ -156,6 +161,7 @@ steps:
     - tip_distribution_program=$(./scripts/cluster-config.bash "$$CLUSTER" TIP_DISTRIBUTION_PROGRAM)
     - tip_payment_program=$(./scripts/cluster-config.bash "$$CLUSTER" TIP_PAYMENT_PROGRAM)
     - require_priority_fee_data=$(./scripts/cluster-config.bash "$$CLUSTER" REQUIRE_PRIORITY_FEE_DATA)
+    - genesis_hash=$(./scripts/cluster-config.bash "$$CLUSTER" GENESIS_HASH)
     - buildkite-agent artifact download --include-retried-jobs target/release/snapshot-parser-validator-cli .
     - chmod +x target/release/snapshot-parser-validator-cli
     - |
@@ -165,6 +171,7 @@ steps:
       # --require-leader-schedule false is what makes a missing schedule survivable; the exit code decides the rest
       ./target/release/snapshot-parser-validator-cli \
         --ledger-path "$$snapshot_dir" \
+        --expected-genesis-hash "$$genesis_hash" \
         --output-validator-meta-collection "./validators.json" \
         --output-stake-meta-collection "./stakes.json" \
         --output-jito-stake-meta "./jito-stake-meta-{hash}.json" \
@@ -194,8 +201,39 @@ steps:
 
   - wait: ~
 
+  # After the wait, so the shadow starts only once the primary parsed and uploaded its artifacts
+  - label: ":checkered_flag: Mark parse done for the shadow run"
+    key: "primary-parse-done"
+    if: build.env("CLUSTER") == "testnet" && build.env("SHADOW_SNAPSHOT_SOURCE") == null && build.env("EPOCH") != null
+    commands:
+    - snapshot_dir=$(buildkite-agent meta-data get snapshot_dir)
+    - basename "$$snapshot_dir"/snapshot-*.tar.zst > primary-snapshot.txt
+    - buildkite-agent artifact upload primary-snapshot.txt
+
+  - trigger: "solana-snapshot-parser"
+    label: ":fire: Shadow parse of the Firedancer snapshot"
+    depends_on: "primary-parse-done"
+    if: build.env("CLUSTER") == "testnet" && build.env("SHADOW_SNAPSHOT_SOURCE") == null && build.env("EPOCH") != null
+    async: true
+    build:
+      branch: "${BUILDKITE_BRANCH}"
+      commit: "${BUILDKITE_COMMIT}"
+      message: "testnet shadow (Firedancer): parse snapshot (${EPOCH})"
+      env:
+        CLUSTER: "testnet"
+        EPOCH: "${EPOCH}"
+        SHADOW_SNAPSHOT_SOURCE: "testnet-validator02"
+        PRIMARY_BUILD_ID: "${BUILDKITE_BUILD_ID}"
+
+  - label: ":mag: Compare with the primary parse"
+    if: build.env("SHADOW_SNAPSHOT_SOURCE") != null
+    soft_fail: true
+    commands:
+    - snapshot_dir=$(buildkite-agent meta-data get snapshot_dir)
+    - ./scripts/compare-with-primary.bash "$$PRIMARY_BUILD_ID" "$$snapshot_dir"
+
   - label: ":floppy_disk: :arrow_left: :cloud: Fetch past validator data"
-    if: build.env("TEST_MODE") == null
+    if: build.env("TEST_MODE") == null && build.env("SHADOW_SNAPSHOT_SOURCE") == null
     commands:
     - snapshot_dir=$(buildkite-agent meta-data get snapshot_dir)
     - epoch=$(buildkite-agent meta-data get epoch)
@@ -204,7 +242,7 @@ steps:
     - gcloud storage cp "$$gcloud_snapshots/$$previous_epoch/validators.json" "$$gcloud_snapshots/$$epoch/past-validators.json" || echo "Previous validator data not available!"
 
   - label: ":floppy_disk: :arrow_right: :cloud: Upload artifacts"
-    if: build.env("TEST_MODE") == null
+    if: build.env("TEST_MODE") == null && build.env("SHADOW_SNAPSHOT_SOURCE") == null
     commands:
     - snapshot_dir=$(buildkite-agent meta-data get snapshot_dir)
     - epoch=$(buildkite-agent meta-data get epoch)
@@ -239,5 +277,5 @@ steps:
   # no ETL trigger: stakes-etl chains down to init-settlements, past Buildkite's trigger depth limit
   - label: ":unlock: Concurrency gate unlock"
     command: echo "End of concurrency gate <--"
-    concurrency_group: 'solana-snapshot-parser/fetch-and-parse-${CLUSTER-mainnet}'
+    concurrency_group: 'solana-snapshot-parser/fetch-and-parse-${SHADOW_SNAPSHOT_SOURCE-${CLUSTER-mainnet}}'
     concurrency: 1
