@@ -96,7 +96,7 @@ steps:
     - epoch=$(buildkite-agent meta-data get epoch)
     - local_snapshot_dir=$(buildkite-agent meta-data get local_snapshot_dir)
     - working_dir=$(./scripts/cluster-config.bash "$$CLUSTER" WORKING_DIR)$${SHADOW_SNAPSHOT_SOURCE:+-shadow}
-    - snapshot_source=$${SHADOW_SNAPSHOT_SOURCE:-$$(./scripts/cluster-config.bash "$$CLUSTER" SNAPSHOT_SOURCE)}
+    - snapshot_source=$${SHADOW_SNAPSHOT_SOURCE:-$${SNAPSHOT_SOURCE:-$$(./scripts/cluster-config.bash "$$CLUSTER" SNAPSHOT_SOURCE)}}
     - |
       mkdir -p "$$working_dir"
       snapshot_dir=$(mktemp --directory -p "$$working_dir" "snapshot-$$epoch-$(date +%s)-XXXXXX")
@@ -133,7 +133,7 @@ steps:
         snapshot_dir=$(buildkite-agent meta-data get snapshot_dir)
         epoch=$(buildkite-agent meta-data get epoch)
         gcloud_snapshots=$(./scripts/cluster-config.bash "$$CLUSTER" GCLOUD_SNAPSHOTS)
-        snapshot_source=$${SHADOW_SNAPSHOT_SOURCE:-$$(./scripts/cluster-config.bash "$$CLUSTER" SNAPSHOT_SOURCE)}
+        snapshot_source=$${SHADOW_SNAPSHOT_SOURCE:-$${SNAPSHOT_SOURCE:-$$(./scripts/cluster-config.bash "$$CLUSTER" SNAPSHOT_SOURCE)}}
         ./scripts/fetch-snapshot.bash "$$epoch" "$$snapshot_dir" "$$gcloud_snapshots" "$$snapshot_source"
       fi
 
@@ -200,6 +200,9 @@ steps:
       fi
 
   - wait: ~
+
+  - block: ":eyes: Check the parsed artifacts before publishing to GCS"
+    if: build.env("TEST_MODE") == null && build.env("SHADOW_SNAPSHOT_SOURCE") == null
 
   # After the wait, so the shadow starts only once the primary parsed and uploaded its artifacts
   - label: ":checkered_flag: Mark parse done for the shadow run"
