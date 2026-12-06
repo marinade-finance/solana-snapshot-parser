@@ -22,7 +22,7 @@ steps:
 
   - label: "🧹 Cleanup of leftover snapshot directories"
     commands:
-    - working_dir=$(./scripts/cluster-config.bash "$$CLUSTER" WORKING_DIR)$${SHADOW_SNAPSHOT_SOURCE:+-shadow}
+    - working_dir=$(./scripts/cluster-config.bash "$$CLUSTER" WORKING_DIR)$${SHADOW_SNAPSHOT_SOURCE:+-shadow}-gated
     - |
       mkdir -p "$$working_dir"
       find "$$working_dir" -mindepth 1 -maxdepth 1 -type d -name 'snapshot-*' -print -exec rm -rf --preserve-root {} +
@@ -95,7 +95,7 @@ steps:
     - ulimit -a
     - epoch=$(buildkite-agent meta-data get epoch)
     - local_snapshot_dir=$(buildkite-agent meta-data get local_snapshot_dir)
-    - working_dir=$(./scripts/cluster-config.bash "$$CLUSTER" WORKING_DIR)$${SHADOW_SNAPSHOT_SOURCE:+-shadow}
+    - working_dir=$(./scripts/cluster-config.bash "$$CLUSTER" WORKING_DIR)$${SHADOW_SNAPSHOT_SOURCE:+-shadow}-gated
     - snapshot_source=$${SHADOW_SNAPSHOT_SOURCE:-$${SNAPSHOT_SOURCE:-$$(./scripts/cluster-config.bash "$$CLUSTER" SNAPSHOT_SOURCE)}}
     - |
       mkdir -p "$$working_dir"
